@@ -61,6 +61,11 @@ export interface Emergency {
   recommended_hospital_type: string;
 
   estimated_response_minutes: number;
+
+  // RAG output: first-response steps and the protocols they came from
+  immediate_actions?: string[];
+  protocol_sources?: ProtocolSource[];
+
   status: EmergencyStatus;
   responder: number | null;
   created_at: string;
@@ -168,4 +173,10 @@ export interface AnalyticsSnapshot {
   responder_breakdown: { available: number; busy: number; offline: number };
   total_hospitals: number;
   timestamp: string;
+}
+
+export interface ProtocolSource {
+  id: string;
+  title: string;
+  distance: number;
 }

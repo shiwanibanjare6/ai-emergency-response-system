@@ -37,6 +37,36 @@ This project solves these problems through AI-assisted emergency triage, intelli
 
 ---
 
+## 📚 RAG over Emergency Protocols (ChromaDB)
+
+The AI triage is grounded in a knowledge base of **14 emergency protocols** (cardiac arrest, stroke, burns, gas leak, fire, road accident, snakebite, assault and more) kept in `emergency_response/apps/ai_engine/protocols/`.
+
+```text
+Citizen report ──> embed (all-MiniLM-L6-v2) ──> ChromaDB cosine search ──> top-3 protocols
+                                                                              │
+                         Gemini 2.5 Flash  <── report text + image + voice + protocols
+                                │
+                                ▼
+     severity, priority, responder type, immediate_actions, protocol_sources
+```
+
+- **Embeddings:** all-MiniLM-L6-v2 (384-dim) run through ChromaDB's ONNX runtime, so no PyTorch is needed.
+- **Vector store:** persistent ChromaDB collection using cosine distance. Indexing uses `upsert`, so re-running it never duplicates documents.
+- **Chunking:** one chunk per protocol. They are short, and splitting would separate a protocol's "Immediate actions" from its "Do not" list.
+- **Relevance threshold:** matches with cosine distance above 0.75 are dropped, so an unrelated report doesn't get a random protocol.
+- **Grounded output:** Gemini must cite the `protocol_id`s it used. Ids that were not actually retrieved are removed, so it can't cite a protocol it was never shown.
+- **Works without the LLM:** if Gemini is unavailable, the rule engine still returns the closest protocol's immediate actions. If the vector store is unavailable, triage continues without retrieved context.
+
+Results are saved on each emergency as `immediate_actions` and `protocol_sources`. A semantic search endpoint is also available:
+
+```bash
+GET /api/ai/protocols/search/?q=smell of gas in the kitchen
+```
+
+> The protocols are general first-aid guidance written for this project and are **not** a substitute for professional medical advice.
+
+---
+
 ## 🚑 Smart Emergency Dispatch
 
 - Automatic responder recommendation
@@ -69,7 +99,7 @@ This project solves these problems through AI-assisted emergency triage, intelli
 
 ## 🔐 Authentication & Role Management
 
-Role-based authentication for:
+Role-based authentication (JWT access + refresh tokens, with refresh-token rotation and blacklisting) for:
 
 - 👤 Citizen
 - 🎛️ Dispatcher
@@ -171,8 +201,9 @@ Emergency Resolved
 
 ## AI
 
-- Google Gemini API
-- Rule-Based Emergency Classification
+- Google Gemini API (gemini-2.5-flash, multimodal)
+- RAG: ChromaDB vector store + all-MiniLM-L6-v2 embeddings
+- Rule-Based Emergency Classification (fallback)
 
 ## Database
 
@@ -292,6 +323,14 @@ python manage.py seed_data
 
 ---
 
+## Build the protocol index (RAG)
+
+```bash
+python manage.py build_protocol_index --query "smell of gas in the kitchen"
+```
+
+The first run downloads the embedding model (~80 MB). If you skip this step, the index is built automatically on the first triage request.
+
 ## Run Backend
 
 ```bash
@@ -360,6 +399,7 @@ http://localhost:3000
 # 🔥 Key Highlights
 
 - AI-powered emergency severity prediction
+- RAG-grounded first-response guidance with cited protocols
 - Multimodal emergency analysis
 - Intelligent responder recommendation
 - Hospital recommendation engine
@@ -379,6 +419,17 @@ Run the complete application.
 ```bash
 docker-compose up --build
 ```
+
+---
+
+# 🧪 Tests
+
+```bash
+cd emergency_response
+USE_SQLITE=True python manage.py test
+```
+
+The RAG tests use an in-memory ChromaDB client and a small deterministic embedding, so they run offline.
 
 ---
 

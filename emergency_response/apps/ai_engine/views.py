@@ -12,7 +12,8 @@ from apps.hospitals.models import Hospital
 from apps.hospitals.serializers import HospitalSerializer
 from apps.users.permissions import IsDispatcher
 
-from .services import analyze_emergency_report, calculate_distance
+from .rag import retrieve_protocols
+from .services import analyze_emergency_report, apply_analysis, calculate_distance
 
 
 class AnalyzeEmergencyView(APIView):
@@ -30,30 +31,7 @@ class AnalyzeEmergencyView(APIView):
             voice_path=voice_path
         )
         
-        # Save severity
-        emergency.severity = analysis["severity"]
-        emergency.severity_score = analysis["severity_score"]
-        emergency.confidence = analysis["confidence"]
-        emergency.priority = analysis["priority"]
-        emergency.recommended_responder_type = analysis["responder_type"]
-        emergency.possible_conditions = analysis["possible_conditions"]
-        emergency.required_units = analysis["required_units"]
-        emergency.recommended_hospital_type = analysis["recommended_hospital_type"]
-        emergency.estimated_response_minutes = analysis["estimated_response_minutes"]
-
-        emergency.save(
-            update_fields=[
-                "severity",
-                "severity_score",
-                "confidence",
-                "priority",
-                "recommended_responder_type",
-                "possible_conditions",
-                "required_units",
-                "recommended_hospital_type",
-                "estimated_response_minutes",
-            ]
-        )
+        apply_analysis(emergency, analysis)
         
         # Log in history
         note = (
@@ -79,6 +57,9 @@ class AnalyzeEmergencyView(APIView):
                 f" | Required Units: "
                 f"{', '.join(analysis['required_units'])}"
             )
+
+        if analysis.get("protocol_sources"):
+            note += " | Protocols: " + ", ".join(p["title"] for p in analysis["protocol_sources"])
 
         if analysis.get("transcribed_text"):
             note += (
@@ -150,4 +131,24 @@ class SuggestHospitalView(APIView):
         
         return Response({
             'recommendations': recommendations
+        })
+
+
+class ProtocolSearchView(APIView):
+    """GET /api/ai/protocols/search/?q=... : semantic search over the protocol knowledge base."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        query = request.query_params.get("q", "").strip()
+        if not query:
+            return Response({"detail": "Query parameter 'q' is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        results = retrieve_protocols(query)
+        return Response({
+            "query": query,
+            "results": [
+                {"id": r["id"], "title": r["title"], "responder": r["responder"], "distance": r["distance"], "text": r["text"]}
+                for r in results
+            ],
         })

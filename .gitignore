@@ -32,3 +32,6 @@ media/
 # OS
 .DS_Store
 Thumbs.db
+
+# ChromaDB vector store (rebuilt from apps/ai_engine/protocols)
+emergency_response/chroma_db/
