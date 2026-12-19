@@ -3,13 +3,17 @@ import logging
 import json
 from pathlib import Path
 
-from decouple import Config, RepositoryEnv
+from decouple import Config, RepositoryEnv, config as env_config
 from PIL import Image
+
+from .rag import format_context, immediate_actions, retrieve_protocols
 
 logger = logging.getLogger(__name__)
 
 _env_file = Path(__file__).resolve().parents[3] / '.env'
-_config = Config(RepositoryEnv(_env_file)) if _env_file.exists() else Config(RepositoryEnv())
+# Fall back to plain environment variables when there is no .env file
+# (Docker, CI, cloud hosting).
+_config = Config(RepositoryEnv(_env_file)) if _env_file.exists() else env_config
 GEMINI_API_KEY = _config('GEMINI_API_KEY', default=None)
 
 _genai = None
@@ -145,10 +149,6 @@ def run_local_rules_analysis(description: str, has_image: bool = False, has_voic
     if has_voice:
         explanation += " Voice note uploaded (assumed urgent request)."
     
-    print(description_lower)
-    print(severity_score)
-    print(severity)
-    print(possible_conditions)
         
     return {
     "severity": severity,
@@ -169,6 +169,7 @@ def run_local_rules_analysis(description: str, has_image: bool = False, has_voic
         else 20
     ),
     "explanation": explanation,
+    "analysis_engine": "rules",
     "transcribed_text": (
         "[Voice transcription not available in offline mode]"
         if has_voice
@@ -181,9 +182,48 @@ def analyze_emergency_report(
     description: str, image_path: str = None, voice_path: str = None
 ) -> dict:
     """
-    Main entry point for emergency report analysis.
-    Uses Gemini API if configured, otherwise falls back.
+    Main entry point for emergency report analysis (RAG + LLM).
+
+    1. Retrieve the most relevant emergency protocols from ChromaDB.
+    2. Ask Gemini to triage the report using those protocols as context
+       (or use the local rule engine if Gemini is unavailable).
+    3. Attach grounded immediate actions and the protocols used as sources.
     """
+    protocols = retrieve_protocols(description)
+    result = _triage(description, image_path, voice_path, protocols)
+    return attach_protocol_guidance(result, protocols)
+
+
+def attach_protocol_guidance(result: dict, protocols: list[dict]) -> dict:
+    """
+    Add `immediate_actions` and `protocol_sources` to a triage result.
+
+    - Gemini path: keep only protocol ids Gemini cited that were really
+      retrieved (it cannot cite a protocol it was never shown).
+    - Rule-engine path, or Gemini returned no actions: use the steps of the
+      closest retrieved protocol, so guidance is still grounded without the LLM.
+    """
+    retrieved = {p["id"]: p for p in protocols}
+
+    cited = [pid for pid in result.get("protocol_ids_used", []) or [] if pid in retrieved]
+    actions = [str(a).strip() for a in result.get("immediate_actions", []) or [] if str(a).strip()]
+
+    if not actions and protocols:
+        top = protocols[0]
+        actions = immediate_actions(top["text"])
+        cited = cited or [top["id"]]
+
+    result["immediate_actions"] = actions[:6]
+    result["protocol_sources"] = [
+        {"id": pid, "title": retrieved[pid]["title"], "distance": retrieved[pid]["distance"]}
+        for pid in cited
+    ]
+    result.pop("protocol_ids_used", None)
+    return result
+
+
+def _triage(description: str, image_path: str, voice_path: str, protocols: list[dict]) -> dict:
+    """Gemini multimodal triage with retrieved protocols in the prompt; rule-engine fallback."""
     genai = _get_genai()
 
     if not genai:
@@ -219,7 +259,13 @@ Return ONLY valid JSON.
     "recommended_hospital_type":"",
     "estimated_response_minutes":0,
     "transcribed_text":"",
-    "explanation":""
+    "explanation":"",
+    "immediate_actions":[
+        "step the caller should take right now"
+    ],
+    "protocol_ids_used":[
+        "protocol_id"
+    ]
 }
 
 Rules
@@ -238,6 +284,15 @@ P3 = Non critical
 
 Return JSON only.
 """
+
+        prompt += (
+            "\n\nRelevant emergency protocols retrieved from the knowledge base:\n\n"
+            + format_context(protocols)
+            + "\n\nGrounding rules:\n"
+            "- Base immediate_actions ONLY on the protocols above (at most 6 short steps for the caller).\n"
+            "- Put the protocol_id of every protocol you used in protocol_ids_used.\n"
+            "- If none of the protocols fit the report, return empty lists for both.\n"
+        )
 
         contents = [prompt, f"Citizen Description: {description}"]
 
@@ -324,6 +379,7 @@ Return JSON only.
         result.setdefault("estimated_response_minutes", 15)
         result.setdefault("transcribed_text", "")
         result.setdefault("explanation", "")
+        result["analysis_engine"] = "gemini"
 
         return result
 
@@ -334,3 +390,27 @@ Return JSON only.
             has_image=bool(image_path),
             has_voice=bool(voice_path),
         )
+
+# Model field  <-  key in the analysis dict
+ANALYSIS_FIELD_MAP = {
+    "severity": "severity",
+    "severity_score": "severity_score",
+    "confidence": "confidence",
+    "priority": "priority",
+    "recommended_responder_type": "responder_type",
+    "possible_conditions": "possible_conditions",
+    "required_units": "required_units",
+    "recommended_hospital_type": "recommended_hospital_type",
+    "estimated_response_minutes": "estimated_response_minutes",
+    "immediate_actions": "immediate_actions",
+    "protocol_sources": "protocol_sources",
+}
+
+
+def apply_analysis(emergency, analysis: dict) -> None:
+    """Copy an analysis result onto an Emergency and save only those fields."""
+    for field, key in ANALYSIS_FIELD_MAP.items():
+        if key in analysis:
+            setattr(emergency, field, analysis[key])
+
+    emergency.save(update_fields=list(ANALYSIS_FIELD_MAP))

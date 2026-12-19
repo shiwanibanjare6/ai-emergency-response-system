@@ -54,6 +54,10 @@ class Emergency(models.Model):
     )
 
     estimated_response_minutes = models.PositiveIntegerField(default=15)
+
+    # RAG output: steps for the caller and the protocols they came from
+    immediate_actions = models.JSONField(default=list, blank=True)
+    protocol_sources = models.JSONField(default=list, blank=True)
     status = models.CharField(max_length=30, choices=EmergencyStatus.choices, default=EmergencyStatus.REPORTED)
     responder = models.ForeignKey(
         'responders.Responder',

@@ -13,7 +13,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 from datetime import timedelta
 from pathlib import Path
 
-from decouple import Config, Csv, RepositoryEnv
+from decouple import Config, Csv, RepositoryEnv, AutoConfig
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -21,7 +21,8 @@ PROJECT_ROOT = BASE_DIR.parent
 
 # Load .env from the repository root regardless of the working directory.
 _env_file = PROJECT_ROOT / '.env'
-config = Config(RepositoryEnv(_env_file)) if _env_file.exists() else Config(RepositoryEnv())
+# Without a .env file (Docker, CI, cloud hosting) read plain environment variables.
+config = Config(RepositoryEnv(_env_file)) if _env_file.exists() else AutoConfig(search_path=str(BASE_DIR))
 
 
 # Quick-start development settings - unsuitable for production
@@ -45,6 +46,7 @@ INSTALLED_APPS = [
     # Third party
     'corsheaders',
     'rest_framework',
+    'rest_framework_simplejwt.token_blacklist',
 
     # Local apps
     'apps.users.apps.UsersConfig',
@@ -146,6 +148,9 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+# Vector store for the emergency-protocol RAG (apps/ai_engine/rag.py)
+CHROMA_DB_DIR = Path(config('CHROMA_DB_DIR', default=str(BASE_DIR / 'chroma_db')))
+
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
@@ -163,6 +168,10 @@ REST_FRAMEWORK = {
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    # Every refresh returns a NEW refresh token and blacklists the old one,
+    # so a stolen refresh token stops working after the next legitimate refresh.
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True,
 }
 
 CORS_ALLOW_ALL_ORIGINS = config('CORS_ALLOW_ALL_ORIGINS', cast=bool, default=True)

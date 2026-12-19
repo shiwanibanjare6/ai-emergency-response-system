@@ -221,6 +221,30 @@ export default function DispatcherEmergencyDetail({ params }: { params: Promise<
 
   </div>
 
+  {!!emergency.immediate_actions?.length && (
+    <div className="rounded-lg border border-zinc-800 p-3">
+      <p className="mb-2 text-xs text-zinc-500">
+        Immediate Actions (from protocols)
+      </p>
+
+      <ol className="list-decimal space-y-1 pl-4 text-sm text-zinc-300">
+        {emergency.immediate_actions.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+
+      {!!emergency.protocol_sources?.length && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {emergency.protocol_sources.map((source) => (
+            <Badge key={source.id} variant="outline">
+              Source: {source.title}
+            </Badge>
+          ))}
+        </div>
+      )}
+    </div>
+  )}
+
   {analyze.data?.ai_result && (
     <div className="rounded-lg border border-zinc-800 p-3">
       <p className="mb-2 text-xs text-zinc-500">

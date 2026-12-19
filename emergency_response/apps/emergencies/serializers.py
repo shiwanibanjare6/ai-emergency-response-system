@@ -32,7 +32,6 @@ class EmergencySerializer(serializers.ModelSerializer):
             'voice_file',
             'lat',
             'lng',
-            'severity',
             "severity",
             "severity_score",
             "confidence",
@@ -42,6 +41,8 @@ class EmergencySerializer(serializers.ModelSerializer):
             "required_units",
             "recommended_hospital_type",
             "estimated_response_minutes",
+            "immediate_actions",
+            "protocol_sources",
             'status',
             'responder',
             'created_at',
@@ -76,7 +77,7 @@ class EmergencyReportSerializer(serializers.ModelSerializer):
         emergency = Emergency.objects.create(citizen=request.user, **validated_data)
         
         # Run AI analysis automatically on report creation
-        from apps.ai_engine.services import analyze_emergency_report
+        from apps.ai_engine.services import analyze_emergency_report, apply_analysis
         
         image_path = emergency.image.path if emergency.image else None
         voice_path = emergency.voice_file.path if emergency.voice_file else None
@@ -88,29 +89,7 @@ class EmergencyReportSerializer(serializers.ModelSerializer):
             voice_path=voice_path,
             )
 
-            emergency.severity = analysis["severity"]
-            emergency.severity_score = analysis["severity_score"]
-            emergency.confidence = analysis["confidence"]
-            emergency.priority = analysis["priority"]
-            emergency.recommended_responder_type = analysis["responder_type"]
-            emergency.possible_conditions = analysis["possible_conditions"]
-            emergency.required_units = analysis["required_units"]
-            emergency.recommended_hospital_type = analysis["recommended_hospital_type"]
-            emergency.estimated_response_minutes = analysis["estimated_response_minutes"]
-
-            emergency.save(
-                update_fields=[
-                    "severity",
-                    "severity_score",
-                    "confidence",
-                    "priority",
-                    "recommended_responder_type",
-                    "possible_conditions",
-                    "required_units",
-                    "recommended_hospital_type",
-                    "estimated_response_minutes",
-                ]
-            )
+            apply_analysis(emergency, analysis)
             
             note = (
                 f"Reported (Auto-analyzed by AI). "
@@ -128,6 +107,9 @@ class EmergencyReportSerializer(serializers.ModelSerializer):
                     f" Possible Conditions: "
                     f"{', '.join(analysis['possible_conditions'])}."
                 )
+
+            if analysis.get("protocol_sources"):
+                note += " Protocols: " + ", ".join(p["title"] for p in analysis["protocol_sources"]) + "."
 
             if analysis.get("transcribed_text"):
                 note += f" Transcription: {analysis['transcribed_text']}"

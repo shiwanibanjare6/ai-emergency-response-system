@@ -9,5 +9,8 @@ python manage.py migrate --noinput
 echo "Seeding initial mock data..."
 python manage.py seed_data
 
-echo "Starting Gunicorn server..."
+echo "Indexing emergency protocols into ChromaDB..."
+python manage.py build_protocol_index
+
+echo "Starting Uvicorn (ASGI) server..."
 exec uvicorn config.asgi:application --host 0.0.0.0 --port 8000
