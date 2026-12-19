@@ -122,8 +122,8 @@ The protocols live in [`emergency_response/apps/ai_engine/protocols/`](emergency
  Next.js 15 (TypeScript)                        Django REST Framework (ASGI, Uvicorn)
  ┌──────────────────────────┐  REST + JWT  ┌───────────────────────────────────────────┐
  │ Citizen / Dispatcher /   │─────────────>│ users        roles, JWT auth              │
- │ Responder / Hospital /   │              │ emergencies  reports, assignment, status  │
- │ Admin dashboards         │<─────────────│ ai_engine    Gemini triage, RAG, dispatch │
+ │ Responder / Hospital     │              │ emergencies  reports, assignment, status  │
+ │ dashboards               │<─────────────│ ai_engine    Gemini triage, RAG, dispatch │
  │ Leaflet map, Recharts    │  Socket.IO   │ responders   units and live locations     │
  │ TanStack Query, Zustand  │  (JWT-authed)│ hospitals    beds, incoming patients      │
  └──────────────────────────┘              │ realtime     Socket.IO events, analytics  │
@@ -136,10 +136,10 @@ The protocols live in [`emergency_response/apps/ai_engine/protocols/`](emergency
 
 ## Engineering highlights
 
-- **Role-based access** for 5 roles (citizen, dispatcher, responder, hospital, admin), enforced with DRF permission classes on every endpoint.
+- **Role-based access** for 4 roles (citizen, dispatcher, responder, hospital), enforced with DRF permission classes on every endpoint.
 - **JWT auth with refresh-token rotation:** each refresh issues a new refresh token and blacklists the old one, so a stolen refresh token stops working after the next legitimate refresh.
 - **Authenticated real-time layer:** the Socket.IO server verifies the JWT on connect, and events are sent to the right rooms.
-- **Multimodal input:** image and voice uploads go to Gemini alongside the text; the voice note is transcribed and stored with the report.
+- **Multimodal input:** image and voice uploads go to Gemini alongside the text; the voice note is transcribed and added to the report's timeline.
 - **Tests:** an end-to-end API flow test, plus RAG tests that run offline (in-memory ChromaDB and a test embedding).
 - **Docker:** one `docker-compose up` starts PostgreSQL and the API, applies migrations, seeds demo data and builds the protocol index.
 
@@ -167,7 +167,7 @@ The protocols live in [`emergency_response/apps/ai_engine/protocols/`](emergency
 | `GET /api/ai/emergencies/<id>/suggest-dispatch/` | Ranked responder recommendations |
 | `GET /api/ai/emergencies/<id>/suggest-hospital/` | Hospitals with free beds, distance and ETA |
 | `GET /api/ai/protocols/search/?q=…` | Semantic search over the protocol knowledge base |
-| `POST /api/emergencies/<id>/assign/`, `PATCH /api/emergencies/<id>/status/` | Dispatch and status updates |
+| `PATCH /api/emergencies/<id>/assign/`, `PATCH /api/emergencies/<id>/status/` | Dispatch and status updates |
 | `GET /api/analytics/snapshot/` | Live operational metrics |
 
 ---
