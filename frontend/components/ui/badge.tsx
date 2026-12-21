@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
-  variant?: "default" | "critical" | "medium" | "low" | "outline";
+  variant?: "default" | "critical" | "medium" | "low" | "outline" | "secondary";
 }
 
 export function Badge({ className, variant = "default", ...props }: BadgeProps) {
@@ -14,6 +14,7 @@ export function Badge({ className, variant = "default", ...props }: BadgeProps) 
         variant === "low" && "border-emerald-500/40 bg-emerald-500/15 text-emerald-400",
         variant === "outline" && "border-zinc-600 text-zinc-300",
         variant === "default" && "border-zinc-700 bg-zinc-800 text-zinc-200",
+        variant === "secondary" && "border-transparent bg-zinc-700/60 text-zinc-100",
         className
       )}
       {...props}
